@@ -153,10 +153,11 @@ export function startGame(port = PORT, { profileFile, ...opts } = {}) {
   const MAX_PARTIES = 30, CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   const newCode = () => { for (;;) { let c = ''; for (let i = 0; i < 5; i++) c += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]; if (!parties.has(c)) return c; } };
   const partyLookup = (code) => { const e = parties.get(code.trim().toUpperCase()); return e ? { mode: e.room.mode, size: e.room.size, max: e.room.cfg.maxPlayers } : null; };
-  const openParty = (mode) => {
+  const openParty = (mode, size) => {
+    const need = Math.max(2, Math.min(10, Math.round(Number(size)) || 2));   // host's choice of players needed to start
     if (parties.size >= MAX_PARTIES) return null;
     const code = newCode();
-    const room = new GameRoom({ world: arena.world, spawns: arena.spawns, half: arena.half, mode, store, ...opts, party: code, dm: { joinWindow: JOIN_WINDOW, ...opts.dm } });
+    const room = new GameRoom({ world: arena.world, spawns: arena.spawns, half: arena.half, mode, store, ...opts, party: code, dm: { joinWindow: 0, ...opts.dm, minPlayers: need, maxPlayers: 10 } });   // starts as soon as enough have joined
     parties.set(code, { room, emptySince: null }); return room;
   };
   const conns = new Set();
@@ -171,7 +172,7 @@ export function startGame(port = PORT, { profileFile, ...opts } = {}) {
         if (m.party) {                                                       // private party: 'new' hosts one, a code joins one
           if (m.party === 'new') {
             if (m.mode !== 'deathmatch' && m.mode !== 'gungame') return;
-            mine = openParty(m.mode); if (!mine) { conn.send(JSON.stringify({ t: 'busy' })); conn.close?.(1000); return; }
+            mine = openParty(m.mode, m.partySize); if (!mine) { conn.send(JSON.stringify({ t: 'busy' })); conn.close?.(1000); return; }
           } else {
             const e = parties.get(String(m.party).trim().toUpperCase());
             if (!e) { conn.send(JSON.stringify({ t: 'noparty' })); conn.close?.(1000); return; }

@@ -14,7 +14,7 @@ ok(/^[A-Z2-9]{5}$/.test(code || ''), 'host gets a 5-character code in the welcom
 ok(h.msgs[0].mode === 'gungame' && g.parties.size === 1, 'party is a gun game room');
 ok(g.room.size === 0 && g.rooms.gungame.size === 0, 'party players are not in the public rooms');
 const r = await lookup(code.toLowerCase()); const info = await r.json();
-ok(r.status === 200 && info.mode === 'gungame' && info.size === 1 && info.max === 6, 'lookup works (case-insensitive) and reports mode/size');
+ok(r.status === 200 && info.mode === 'gungame' && info.size === 1 && info.max === 10, 'lookup works (case-insensitive) and reports mode/size');
 ok((await lookup('ZZZZZ')).status === 404, 'unknown code lookup is 404');
 const j = await mk({ mode: 'deathmatch', party: code.toLowerCase(), name: 'Friend' });
 ok(j.msgs[0]?.mode === 'gungame' && j.msgs[0].state.party === code, 'joining by code uses the code\'s mode (not the requested one)');
@@ -24,9 +24,9 @@ ok(bad.has('noparty') && !bad.has('welcome'), 'wrong code -> noparty');
 const k = await mk({ mode: 'gungame', party: code, name: 'K' });
 await sleep(700);
 ok(k.msgs.some((m) => m.t === 'spawn') && g.parties.get(code).room.dm.phase !== 'waiting', 'party starts with 3 players');
-const extra = []; for (let i = 0; i < 3; i++) extra.push(await mk({ mode: 'gungame', party: code, name: 'E' + i }));
+const extra = []; for (let i = 0; i < 7; i++) extra.push(await mk({ mode: 'gungame', party: code, name: 'E' + i }));
 const over = await mk({ mode: 'gungame', party: code, name: 'Over' });
-ok(over.has('full') && g.parties.get(code).room.size === 6, 'party holds 6, the 7th is turned away');
+ok(over.has('full') && g.parties.get(code).room.size === 10, 'party holds 10, the 11th is turned away');
 const room = g.parties.get(code).room; ok([...room.players.values()].every((p) => p.key === null), 'party players are unrated / no stats');
 const pub = await mk({ mode: 'gungame', name: 'Pub' }); ok(pub.msgs[0]?.state?.party === undefined && g.rooms.gungame.size === 1, 'public rooms are unaffected');
 // second party gets a different code; parties are capped
