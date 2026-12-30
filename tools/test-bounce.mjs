@@ -82,9 +82,9 @@ ok(!WEAPON_LIST.some((w) => w.id === 'lmg') && DEFAULT_LOADOUT.utility1 === 'kni
   h = up([0, 10, 3], [0, -1, 0]); ok(h && Math.abs(h.point[1] - 3) < 1e-6 && h.normal[1] > 0.6 && h.normal[2] < 0, `the slope top is hit at its true height (${h?.point[1]})`);
   h = up([0, 1, 12], [0, 0, -1]); ok(h && Math.abs(h.dist - 6) < 1e-6, 'low shots hit the back face too'); }
 { const { playerHitboxes } = await import('../shared/combat.js'); const st = playerHitboxes(0, 0, 0, false), cr = playerHitboxes(0, 0, 0, true);
-  ok(st.length === 3 && st.filter((b) => b.zone === 'head').length === 1, 'legs, torso and head boxes');
-  ok(Math.max(...st.map((b) => b.max[2])) <= 0.15 + 1e-9, 'the body is only as deep as the model (0.3 m), not 0.44 m');
-  ok(Math.abs(Math.max(...cr.map((b) => b.max[1])) - 1.15) < 1e-9, 'crouched height matches the squashed model'); }
+  ok(st.length === 5 && st.filter((b) => b.zone === 'head').length === 1, 'legs, torso and head boxes');
+  ok(Math.max(...st.filter((b) => b.max).map((b) => b.max[2])) <= 0.15 + 1e-9, 'the body is only as deep as the model (0.3 m), not 0.44 m');
+  ok(Math.abs(Math.max(...cr.map((b) => b.max ? b.max[1] : b.ball.y + b.ball.r * b.ball.sy)) - 1.15) < 1e-9, 'crouched height matches the squashed model'); }
 // ---- shockwave shove: 10 m straight away from the grenade
 { const { PlayerController } = await import('../public/js/player/PlayerController.js');
   const p = new PlayerController(new CollisionWorld()); p.pos = [0, 0, 0]; p.startShove([0, 0.9, 3], 10, 32);

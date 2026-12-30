@@ -1,7 +1,7 @@
 // `npm test` - headless tests of the shared combat core (weapons, state machine, damage, hit resolution).
 import { WEAPON_LIST, WEAPONS, PRIMARIES, SECONDARIES, getWeapon, ttkBody } from '../shared/weapons.js';
 import { WeaponState } from '../shared/weaponState.js';
-import { playerHitboxes, damageFor, falloffMult, rayAABB, coneDirection, fireRays, resolveShot } from '../shared/combat.js';
+import { playerHitboxes, rayHitbox, damageFor, falloffMult, rayAABB, coneDirection, fireRays, resolveShot } from '../shared/combat.js';
 import { CollisionWorld } from '../public/js/world/Collision.js';
 
 let fail = 0, pass = 0;
@@ -111,8 +111,9 @@ ok(rayAABB([0, 0, 0], [0, 0, -1], [-1, -1, -6], [1, 1, -4], 3) === -1, 'rayAABB 
 { const r1 = fireRays(getWeapon('shotgun'), dir), r2 = fireRays(getWeapon('shotgun'), dir); ok(JSON.stringify(r1) === JSON.stringify(r2), 'pellet pattern is fixed');
   const mx = Math.max(...r1.map((d) => Math.acos(-d[2]) * 180 / Math.PI)); ok(mx <= 3.2 + 1e-6 && mx > 2, `pellets stay inside the pattern cone (${mx.toFixed(2)}deg)`); }
 { const st = playerHitboxes(0, 0, 0, false), cr = playerHitboxes(0, 0, 0, true);
-  ok(st[2].max[1] === 1.75 && Math.abs(cr[2].max[1] - 1.15) < 1e-9, 'crouching shrinks the hitbox (1.75 -> 1.15)');
-  ok(cr.every((b) => rayAABB([0, 1.5, 5], [0, 0, -1], b.min, b.max) < 0) && rayAABB([0, 1.5, 5], [0, 0, -1], st[2].min, st[2].max) >= 0, 'a crouched player cannot be hit at standing head height'); }
+  const top = (h) => h[4].ball.y + h[4].ball.r * h[4].ball.sy;
+  ok(Math.abs(top(st) - 1.75) < 1e-9 && Math.abs(top(cr) - 1.15) < 1e-9, 'crouching shrinks the hitbox (1.75 -> 1.15)');
+  ok(cr.every((b) => rayHitbox([0, 1.5, 5], [0, 0, -1], b) < 0) && rayHitbox([0, 1.6, 5], [0, 0, -1], st[4]) >= 0, 'a crouched player cannot be hit at standing head height'); }
 { const d = [0.6, 0.2, -0.77]; const l = Math.hypot(...d); const r = fireRays(getWeapon('assault_rifle'), d); ok(r.length === 1 && Math.abs(r[0][0] - d[0] / l) < 1e-9 && Math.abs(r[0][2] - d[2] / l) < 1e-9, 'single bullet goes exactly along the aim'); }
 }
 // ---- hit resolution: walls, ramps, targets ---------------------------------

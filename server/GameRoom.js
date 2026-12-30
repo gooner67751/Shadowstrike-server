@@ -50,7 +50,7 @@ class ServerPlayer {
     this.adsT = 0; this.bloom = 0; this.boostUntil = 0; this.speedRatio = 0; this.lastInAt = 0; this.eye = EYE.stand; this.mv = null;
   }
   get position() { return { x: this.pos[0], y: this.pos[1], z: this.pos[2] }; }
-  getHitboxes() { return playerHitboxes(this.pos[0], this.pos[1], this.pos[2], this.crouch); }
+  getHitboxes() { return playerHitboxes(this.pos[0], this.pos[1], this.pos[2], this.crouch, this.yaw); }
   takeDamage(amount) {
     if (this.dev || !Number.isFinite(amount)) return { killed: false, dealt: 0, hp: this.hp };   // the developer is invulnerable; a broken number never becomes damage
     amount = Math.min(amount, MAX_HIT);                                              // no single hit can be bigger than the strongest real one
