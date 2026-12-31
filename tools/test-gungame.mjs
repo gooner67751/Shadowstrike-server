@@ -3,7 +3,7 @@ import { WEAPONS } from '../shared/weapons.js';
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); } };
 const step = (g, s) => { const ev = []; for (let t = 0; t < s * 10; t++) ev.push(...g.update(0.1)); return ev; };
-const mk = (n = 3, o) => { const g = new GunGame(o); for (let i = 1; i <= n; i++) g.addParticipant('p' + i, 'P' + i); step(g, 3.3); return g; };
+const mk = (n = 3, o) => { const g = new GunGame({ winsToWin: 3, ...o }); for (let i = 1; i <= n; i++) g.addParticipant('p' + i, 'P' + i); step(g, 3.3); return g; };
 
 ok(GG_LADDER.length === 10 && new Set(GG_LADDER).size === 10 && GG_LADDER.every((id) => WEAPONS[id]), 'ladder: 10 distinct real weapons');
 { const g = new GunGame(); g.addParticipant('a', 'A'); ok(g.phase === 'waiting', 'waits for 2 players');
