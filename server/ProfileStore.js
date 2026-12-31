@@ -189,8 +189,9 @@ export class ProfileStore {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const tmp = this.file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ v: 2, profiles: Object.fromEntries(this.map), accounts: Object.fromEntries(this.accounts), sessions: Object.fromEntries(this.sessions) }));
-      fs.renameSync(tmp, this.file); this.dirty = false;
+      const data = JSON.stringify({ v: 2, profiles: Object.fromEntries(this.map), accounts: Object.fromEntries(this.accounts), sessions: Object.fromEntries(this.sessions) });
+      fs.writeFileSync(tmp, data);
+      fs.renameSync(tmp, this.file); this.dirty = false; this.onSave?.(data);
     } catch (e) { console.error('[profiles] save failed:', e.message); }
   }
 

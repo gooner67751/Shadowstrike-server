@@ -96,7 +96,7 @@ export function createServer(store = null, transport = null, partyLookup = null)
       const url = new URL(req.url, 'http://x'), urlPath = decodeURIComponent(url.pathname);
       if (transport && transport.handle(req, res, urlPath, url.searchParams)) return;
       if (urlPath === '/api/register' || urlPath === '/api/login' || urlPath === '/api/logout') { if (!store) return json(res, 404, { error: 'accounts disabled' }); return handleAuthApi(store, urlPath, req, res); }
-      if (urlPath === '/api/health') return json(res, 200, { ok: true, uptime: Math.round(process.uptime()) });
+      if (urlPath === '/api/health') return json(res, 200, { ok: true, uptime: Math.round(process.uptime()), storage });
       if (urlPath === '/api/party') { if (!partyLookup) return json(res, 404, { error: 'parties disabled' }); return handlePartyApi(req, res, url.searchParams, partyLookup); }
       if (urlPath === '/api/leaderboard') { if (!store) return json(res, 404, { error: 'profiles disabled' }); return json(res, 200, store.leaderboard(50, store.keyOf(req.headers['x-token']))); }
       if (urlPath === '/api/profile') { if (!store) return json(res, 404, { error: 'profiles disabled' }); return handleProfileApi(store, req, res); }
@@ -134,14 +134,23 @@ import { LobbyRoom } from './LobbyRoom.js';
 import { GameRoom, JOIN_WINDOW } from './GameRoom.js';
 import { loadArena } from './world.js';
 import { ProfileStore, publicProfile } from './ProfileStore.js';
+import { cloudFromEnv } from './cloud.js';
+let storage = 'file';
 
 export const TICK = 30;
 
 /** Starts the game server: HTTP + WebSocket (/ws) with one Deathmatch room and one Gun Game room. Returns { server, room, stop }. */
-export function startGame(port = PORT, { profileFile, ...opts } = {}) {
+export async function startGame(port = PORT, { profileFile, ...opts } = {}) {
   const arena = loadArena();
-  // Saved profiles: data/profiles.json (or $PROFILE_FILE). Pass profileFile:null for memory only (tests).
-  const store = new ProfileStore(profileFile === undefined ? (process.env.PROFILE_FILE || path.resolve(__dirname, '..', 'data', 'profiles.json')) : profileFile);
+  // Saved profiles: data/profiles.json (or $PROFILE_FILE), mirrored to Upstash when configured. Pass profileFile:null for memory only (tests).
+  const file = profileFile === undefined ? (process.env.PROFILE_FILE || path.resolve(__dirname, '..', 'data', 'profiles.json')) : profileFile;
+  const cloud = profileFile === undefined ? cloudFromEnv() : null;
+  // If this fails the server does not start, so it can never overwrite the saved accounts with an empty list.
+  if (cloud) await cloud.restore(file);
+  const store = new ProfileStore(file);
+  if (cloud) store.onSave = (data) => cloud.save(data);
+  storage = cloud ? 'redis' : 'file';
+  console.log(`[profiles] storage: ${storage}`);
   const rooms = {
     deathmatch: new GameRoom({ world: arena.world, spawns: arena.spawns, half: arena.half, mode: 'deathmatch', store, ...opts, dm: { joinWindow: JOIN_WINDOW, ...opts.dm } }),
     gungame: new GameRoom({ world: arena.world, spawns: arena.spawns, half: arena.half, mode: 'gungame', store, ...opts, dm: { joinWindow: JOIN_WINDOW, ...opts.dm } }),
@@ -192,7 +201,7 @@ export function startGame(port = PORT, { profileFile, ...opts } = {}) {
   attachWebSocket(server, { path: '/ws', onConnection });
   let last = Date.now();
   const timer = setInterval(() => { const n = Date.now(); const dt = Math.min(0.25, (n - last) / 1000); for (const r of Object.values(rooms)) r.tick(dt); for (const [c, e] of parties) { e.room.tick(dt); if (e.room.size > 0) e.emptySince = null; else if (e.emptySince === null) e.emptySince = n; else if (n - e.emptySince > 30000) parties.delete(c); } last = n; }, 1000 / TICK);
-  const bye = () => { try { store.close(); } catch {} process.exit(0); };   // Render sends SIGTERM on redeploy: save first
+  const bye = async () => { try { store.close(); await cloud?.drain(); } catch {} process.exit(0); };   // Render sends SIGTERM on redeploy: save first
   if (profileFile === undefined) { process.once('SIGTERM', bye); process.once('SIGINT', bye); }
   return new Promise((resolve) => server.listen(port, () => resolve({ server, room, rooms, store, port: server.address().port, parties, stop: () => { clearInterval(timer); transport.stop(); store.close(); for (const c of [...conns]) c.close(1001); server.close(); server.closeAllConnections?.(); } })));
 }
