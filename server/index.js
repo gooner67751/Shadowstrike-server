@@ -172,13 +172,34 @@ export async function startGame(port = PORT, { profileFile, ...opts } = {}) {
   };
   const conns = new Set();
   // One connection handler for both transports: a WebSocket, or the plain-HTTPS fallback for networks that block WebSockets.
+  // One seat per browser page (sid), and idle people are removed from the lobby and waiting arenas.
+  const sessions = new Map();                                // sid -> seat
+  const seats = new Set();
+  const idleMs = opts.idleMs ?? 180000;
+  const remove = (seat, why) => {
+    seats.delete(seat); if (sessions.get(seat.sid) === seat) sessions.delete(seat.sid);
+    const gone = seat.leave(); if (!gone) return;
+    try { seat.conn.send(JSON.stringify({ t: why })); } catch { /* closed */ }
+    setTimeout(() => { try { seat.conn.close?.(1000); } catch { /* closed */ } }, 2000).unref?.();   // let the message arrive first
+  };
   const onConnection = (conn) => {
-    let player = null, mine = null;
+    let player = null, mine = null, done = false, seat = null;
     conns.add(conn);
+    const leave = () => { if (done || !player) return false; done = true; mine.leave(player.id); return true; };
+    const seated = (m) => {
+      const sid = typeof m.sid === 'string' ? m.sid.slice(0, 40) : '';
+      seat = { conn, sid, seq: Number(m.seq) || 0, leave, room: () => mine, last: Date.now(), pose: '' };
+      seats.add(seat); if (sid) sessions.set(sid, seat);
+    };
     conn.on('message', (text) => {
       let m; try { m = JSON.parse(text); } catch { return; }
       if (!player) {
-        if (m.t !== 'join') return;
+        if (m.t !== 'join' || done) return;
+        const old = typeof m.sid === 'string' ? sessions.get(m.sid.slice(0, 40)) : null;
+        if (old) {
+          if ((Number(m.seq) || 0) < old.seq) { conn.close?.(1000); return; }   // a late, abandoned attempt
+          remove(old, 'replaced');
+        }
         if (m.party) {                                                       // private party: 'new' hosts one, a code joins one
           if (m.party === 'new') {
             if (m.mode !== 'deathmatch' && m.mode !== 'gungame') return;
@@ -188,20 +209,31 @@ export async function startGame(port = PORT, { profileFile, ...opts } = {}) {
             if (!e) { conn.send(JSON.stringify({ t: 'noparty' })); conn.close?.(1000); return; }
             mine = e.room;
           }
-          player = mine.join(conn, m); if (!player) mine = null; return;
+          player = mine.join(conn, m); if (player?.id) seated(m); else mine = player = null; return;
         }
-        if (rooms[m.mode]) { mine = rooms[m.mode]; player = mine.join(conn, m); }
+        if (rooms[m.mode]) { mine = rooms[m.mode]; player = mine.join(conn, m); if (player?.id) seated(m); else player = null; }
         return;
       }
+      if (done) return;
+      if (m.t === 'in') {                                    // only real movement or looking around counts
+        const pose = [m.x, m.y, m.z, m.yaw, m.pitch].map((v) => Math.round((Number(v) || 0) * 10)).join();
+        if (pose !== seat.pose) { seat.pose = pose; seat.last = Date.now(); }
+      } else if (m.t !== 'ping') seat.last = Date.now();
       mine.message(player.id, m);
     });
-    conn.on('close', () => { conns.delete(conn); if (player) mine.leave(player.id); });
+    conn.on('close', () => { conns.delete(conn); leave(); if (seat) { seats.delete(seat); if (sessions.get(seat.sid) === seat) sessions.delete(seat.sid); } });
   };
   const transport = createPollTransport(onConnection);
   const server = createServer(store, transport, partyLookup);
   attachWebSocket(server, { path: '/ws', onConnection });
   let last = Date.now();
-  const timer = setInterval(() => { const n = Date.now(); const dt = Math.min(0.25, (n - last) / 1000); for (const r of Object.values(rooms)) r.tick(dt); for (const [c, e] of parties) { e.room.tick(dt); if (e.room.size > 0) e.emptySince = null; else if (e.emptySince === null) e.emptySince = n; else if (n - e.emptySince > 120000) parties.delete(c); } last = n; }, 1000 / TICK);
+  const timer = setInterval(() => { const n = Date.now();
+    for (const seat of seats) {
+      const room = seat.room();
+      if (room.mode !== 'lobby' && room.dm?.phase !== 'waiting') seat.last = n;   // never kick anyone mid-match
+      else if (n - seat.last > idleMs) remove(seat, 'kicked');
+    }
+ const dt = Math.min(0.25, (n - last) / 1000); for (const r of Object.values(rooms)) r.tick(dt); for (const [c, e] of parties) { e.room.tick(dt); if (e.room.size > 0) e.emptySince = null; else if (e.emptySince === null) e.emptySince = n; else if (n - e.emptySince > 120000) parties.delete(c); } last = n; }, 1000 / TICK);
   const bye = async () => { try { store.close(); await cloud?.drain(); } catch {} process.exit(0); };   // Render sends SIGTERM on redeploy: save first
   if (profileFile === undefined) { process.once('SIGTERM', bye); process.once('SIGINT', bye); }
   return new Promise((resolve) => server.listen(port, () => resolve({ server, room, rooms, store, port: server.address().port, parties, stop: () => { clearInterval(timer); transport.stop(); store.close(); for (const c of [...conns]) c.close(1001); server.close(); server.closeAllConnections?.(); } })));
