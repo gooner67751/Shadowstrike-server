@@ -3,7 +3,7 @@ import { GameRoom } from '../server/GameRoom.js';
 import { loadArena } from '../server/world.js';
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); } };
 const a = loadArena();
-const room = new GameRoom({ world: a.world, spawns: a.spawns, half: a.half, mode: 'deathmatch', dm: { joinWindow: 0, countdown: 0.3 } });
+const room = new GameRoom({ world: a.world, spawns: a.spawns, half: a.half, mode: 'deathmatch', dm: { joinWindow: 0, countdown: 0.3, minPlayers: 3 } });
 const mk = () => ({ sent: [], send(t) { this.sent.push(JSON.parse(t)); }, on() {}, close() {} });
 const ca = mk(), cb = mk(); const A = room.join(ca, { name: 'A' }), B = room.join(cb, { name: 'B' });
 ok(room.dm.phase === 'waiting' && A.alive && B.alive, 'two players: waiting, but both are alive in the arena');

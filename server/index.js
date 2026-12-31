@@ -132,6 +132,7 @@ import { attachWebSocket } from './ws.js';
 import { createPollTransport } from './httpTransport.js';
 import { LobbyRoom } from './LobbyRoom.js';
 import { GameRoom, JOIN_WINDOW } from './GameRoom.js';
+const VOTE_TIME = 10;   // seconds to vote for a map before a match
 import { loadArena } from './world.js';
 import { ProfileStore, publicProfile } from './ProfileStore.js';
 import { cloudFromEnv } from './cloud.js';
@@ -152,8 +153,8 @@ export async function startGame(port = PORT, { profileFile, ...opts } = {}) {
   storage = cloud ? 'redis' : 'file';
   console.log(`[profiles] storage: ${storage}`);
   const rooms = {
-    deathmatch: new GameRoom({ world: arena.world, spawns: arena.spawns, half: arena.half, mode: 'deathmatch', store, ...opts, dm: { joinWindow: JOIN_WINDOW, ...opts.dm } }),
-    gungame: new GameRoom({ world: arena.world, spawns: arena.spawns, half: arena.half, mode: 'gungame', store, ...opts, dm: { joinWindow: JOIN_WINDOW, ...opts.dm } }),
+    deathmatch: new GameRoom({ ...loadArena(), mode: 'deathmatch', store, ...opts, dm: { joinWindow: JOIN_WINDOW, vote: VOTE_TIME, ...opts.dm } }),
+    gungame: new GameRoom({ ...loadArena(), mode: 'gungame', store, ...opts, dm: { joinWindow: JOIN_WINDOW, vote: VOTE_TIME, ...opts.dm } }),
     lobby: new LobbyRoom({ store }),
   };
   const room = rooms.deathmatch;
@@ -166,7 +167,7 @@ export async function startGame(port = PORT, { profileFile, ...opts } = {}) {
     const need = Math.max(2, Math.min(10, Math.round(Number(size)) || 2));   // host's choice of players needed to start
     if (parties.size >= MAX_PARTIES) return null;
     const code = newCode();
-    const room = new GameRoom({ world: arena.world, spawns: arena.spawns, half: arena.half, mode, store, ...opts, party: code, dm: { joinWindow: 0, ...opts.dm, minPlayers: need, maxPlayers: 10 } });   // starts as soon as enough have joined
+    const room = new GameRoom({ ...loadArena(), mode, store, ...opts, party: code, dm: { joinWindow: 0, vote: VOTE_TIME, ...opts.dm, minPlayers: need, maxPlayers: 10 } });   // starts as soon as enough have joined
     parties.set(code, { room, emptySince: null }); return room;
   };
   const conns = new Set();
@@ -200,7 +201,7 @@ export async function startGame(port = PORT, { profileFile, ...opts } = {}) {
   const server = createServer(store, transport, partyLookup);
   attachWebSocket(server, { path: '/ws', onConnection });
   let last = Date.now();
-  const timer = setInterval(() => { const n = Date.now(); const dt = Math.min(0.25, (n - last) / 1000); for (const r of Object.values(rooms)) r.tick(dt); for (const [c, e] of parties) { e.room.tick(dt); if (e.room.size > 0) e.emptySince = null; else if (e.emptySince === null) e.emptySince = n; else if (n - e.emptySince > 30000) parties.delete(c); } last = n; }, 1000 / TICK);
+  const timer = setInterval(() => { const n = Date.now(); const dt = Math.min(0.25, (n - last) / 1000); for (const r of Object.values(rooms)) r.tick(dt); for (const [c, e] of parties) { e.room.tick(dt); if (e.room.size > 0) e.emptySince = null; else if (e.emptySince === null) e.emptySince = n; else if (n - e.emptySince > 120000) parties.delete(c); } last = n; }, 1000 / TICK);
   const bye = async () => { try { store.close(); await cloud?.drain(); } catch {} process.exit(0); };   // Render sends SIGTERM on redeploy: save first
   if (profileFile === undefined) { process.once('SIGTERM', bye); process.once('SIGINT', bye); }
   return new Promise((resolve) => server.listen(port, () => resolve({ server, room, rooms, store, port: server.address().port, parties, stop: () => { clearInterval(timer); transport.stop(); store.close(); for (const c of [...conns]) c.close(1001); server.close(); server.closeAllConnections?.(); } })));

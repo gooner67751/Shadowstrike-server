@@ -8,10 +8,10 @@ globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
 const { buildTestArena } = await import('../public/js/world/TestArena.js');
 const { Scene } = await import('./three-stub.mjs');
 const a = buildTestArena(new Scene());
+const plain = (m) => ({ boxes: m.boxes.map((b) => ({ min: b.min, max: b.max, tag: b.tag })), ramps: m.ramps, dmSpawns: m.dmSpawns });
 const data = {
-  boxes: a.world.boxes.map((b) => ({ min: b.min, max: b.max, tag: b.tag })),
-  ramps: a.world.ramps,
-  dmSpawns: a.dmSpawns,
+  ...plain(a.maps[0]),
+  others: a.maps.slice(1).map(plain),
   half: a.half,
 };
 const out = JSON.stringify(data);

@@ -27,7 +27,7 @@ const T1 = 'a'.repeat(32), T2 = 'b'.repeat(32);
 ok(cleanUsername('   ') === '', 'blank name -> empty (caller picks a default)');
 
 // ---- HTTP API + WebSocket stats
-let g = await startGame(0, { profileFile: file, dm: { joinWindow: 0, countdown: 0.2, roundTime: 30, endDelay: 0.5, minPlayers: 2 } });
+let g = await startGame(0, { profileFile: file, dm: { vote: 0, joinWindow: 0, countdown: 0.2, roundTime: 30, endDelay: 0.5, minPlayers: 2 } });
 const base = () => `http://127.0.0.1:${g.port}/api/profile`;
 const call = (method, token, body) => fetch(base(), { method, headers: { ...(token ? { 'X-Token': token } : {}), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
 ok((await call('GET')).status === 401 && (await call('GET', 'tiny')).status === 401, 'API needs a valid token');
@@ -60,7 +60,7 @@ ok(sb.deaths === 1 && sb.losses === 1 && sb.kills === 0 && sb.xp === 10, `loser 
 A.ws.close(); B.ws.close(); await sleep(100); g.stop();
 
 // ---- restart: stats come back from disk
-g = await startGame(0, { profileFile: file });
+g = await startGame(0, { profileFile: file, dm: { vote: 0 } });
 r = await (await call('GET', T1)).json(); ok(r.exists && r.stats.kills === 3 && r.stats.wins === 1 && r.username === 'Ace', 'stats survive a server restart');
 g.stop();
 fs.rmSync(dir, { recursive: true, force: true });

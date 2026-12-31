@@ -3,7 +3,7 @@ import { startGame } from '../server/index.js';
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const g = await startGame(0, { profileFile: null, dm: { joinWindow: 0.5, countdown: 0.3 } });
+const g = await startGame(0, { profileFile: null, dm: { vote: 0, joinWindow: 0.5, countdown: 0.3 } });
 const mk = async (join) => { const c = { msgs: [], ws: new WebSocket(`ws://127.0.0.1:${g.port}/ws`) }; c.ws.onmessage = (e) => c.msgs.push(JSON.parse(e.data));
   await new Promise((r) => { c.ws.onopen = r; }); c.ws.send(JSON.stringify({ t: 'join', ...join })); c.has = (t) => c.msgs.some((m) => m.t === t); await sleep(150); return c; };
 const lookup = async (code) => fetch(`http://127.0.0.1:${g.port}/api/party?code=${code}`);
@@ -35,7 +35,7 @@ const bogus = await mk({ mode: 'sandbox', party: 'new', name: 'B' }); ok(!bogus.
 for (const c of [h, j, k, over, pub, h2, bad, bogus, ...extra]) c.ws.close();
 await sleep(200);
 ok([...g.parties.values()].every((e) => e.room.size === 0), 'everyone left');
-for (const e of g.parties.values()) e.emptySince = Date.now() - 31000;
+for (const e of g.parties.values()) e.emptySince = Date.now() - 121000;
 await sleep(200);
-ok(g.parties.size === 0 && (await lookup(code)).status === 404, 'empty parties are removed after 30 s');
+ok(g.parties.size === 0 && (await lookup(code)).status === 404, 'empty parties are removed after 2 min');
 g.stop(); console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

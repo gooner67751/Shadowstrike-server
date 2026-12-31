@@ -22,7 +22,7 @@ function check(label, build, spawnsOf) {
   const { world } = built;
   const items = [];
   world.boxes.forEach((b, i) => { if (b.tag !== 'ramp-skirt') items.push({ name: `solid#${i}`, min: b.min, max: b.max }); });
-  for (const m of meshes) {
+  for (const m of built.maps ? built.maps[built.mapId].group.children : meshes) {
     if (m.geometry?.constructor === BoxGeometry && m.material?.basic) {
       const { w, h, d } = m.geometry.params, p = m.position;
       items.push({ name: `strip@(${p.x},${p.y},${p.z})`, min: [p.x - w / 2, p.y - h / 2, p.z - d / 2], max: [p.x + w / 2, p.y + h / 2, p.z + d / 2] });
@@ -60,5 +60,6 @@ function check(label, build, spawnsOf) {
 
 let fails = 0;
 fails += check('arena', () => buildTestArena(new Scene()), (a) => [...a.spawnPoints, ...a.dmSpawns]);
+fails += check('skybridge', () => { const a = buildTestArena(new Scene()); a.setMap(1); return a; }, (a) => a.dmSpawns);
 fails += check('lobby', () => buildLobby(new Scene(), { loadout: DEFAULT_LOADOUT, username: 'Test', stats: { xp: 0, kills: 0, deaths: 0, wins: 0, losses: 0, damage: 0, playtime: 0 } }), (l) => [l.spawn]);
 process.exit(fails ? 1 : 0);

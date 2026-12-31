@@ -19,8 +19,8 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
 const DASH_COOLDOWN = 1.2;   // the client's is 1.5 s; this absorbs lag
 export const MAX_SPEED = 9.5;        // m/s: a little above sprint speed, absorbs jitter and jumps
-export const ROOM_MIN_PLAYERS = 3;   // a match needs three players
-export const ROOM_MAX_PLAYERS = 6;   // and holds six
+export const ROOM_MIN_PLAYERS = 2;   // a match needs two players
+export const ROOM_MAX_PLAYERS = 8;   // and holds eight
 export const JOIN_WINDOW = 15;       // seconds to wait for more players once the minimum is reached
 const MAX_HIT = 400;                  // the biggest single hit the game can produce is a point-blank frag (320)
 export const GG_RESPAWN = 3;         // seconds before a Gun Game player comes back
@@ -67,7 +67,8 @@ const GRENADE_NAMES = { bounce: 'Ricochet', vortex: 'Vortex Grenade', frag: 'Fra
 
 export class GameRoom {
   /** @param {{world:object, spawns:{x,y,z,yaw}[], mode?:'deathmatch'|'gungame', rng?:()=>number, dm?:object}} o */
-  constructor({ world, spawns, half = 37, mode = 'deathmatch', rng = Math.random, dm = {}, store = null, party = null }) {
+  constructor({ world, spawns, half = 37, mode = 'deathmatch', rng = Math.random, dm = {}, store = null, party = null, maps = null }) {
+    this.maps = maps; this.mapId = 0; this.half = half;
     this.store = store;
     this.party = party;           // private party code (or null for the public rooms). Private matches are unrated and give no stats.           // ProfileStore (server-side saved profiles) or null
     this.mode = mode; this.gg = mode === 'gungame'; this.cfg = { minPlayers: ROOM_MIN_PLAYERS, maxPlayers: ROOM_MAX_PLAYERS, joinWindow: 0, ...dm };
@@ -93,13 +94,32 @@ export class GameRoom {
   leavers = [];
   _newRules() { return this.gg ? new GunGame(this.cfg) : new Deathmatch(this.cfg); }
   get size() { return this.players.size; }
+
+  /** Vote totals per map, counting only people still here. */
+  _tally() {
+    const counts = (this.maps || []).map(() => 0);
+    for (const p of this.players.values()) if (p.vote != null) counts[p.vote]++;
+    return counts;
+  }
+
+  /** The most voted map wins; a tie (or no votes) is picked at random among the leaders. */
+  _resolveVote() {
+    if (!this.maps || this.maps.length < 2) return;
+    const counts = this._tally(), top = Math.max(...counts), leaders = counts.map((n, i) => (n === top ? i : -1)).filter((i) => i >= 0);
+    this.mapId = leaders[Math.min(leaders.length - 1, Math.floor(this.rng() * leaders.length))];
+    const m = this.maps[this.mapId];
+    this.world.boxes = m.boxes; this.world.ramps = m.ramps; this.spawns = m.dmSpawns;
+    this.pickups = new Pickups({ spots: findPickupSpots(this.world, this.spawns, { edge: this.half - 3 }), rng: this.rng });
+    for (const p of this.players.values()) p.vote = null;
+    this._broadcast({ t: 'map', map: this.mapId, counts });
+  }
   _broadcast(obj, except = null) { for (const p of this.players.values()) if (p !== except) p.send(obj); }
 
   /** Players can move and shoot while the round is live, and also while waiting for players (free roam: you can move, shoot and throw, but nobody can be hurt). */
   _playing() { return this.dm.phase === 'live' || this.dm.phase === 'waiting'; }
   get _roam() { return this.dm.phase === 'waiting'; }
 
-  _state(id) { const s = this.dm.getState(id); if (this.party) s.party = this.party; return s; }
+  _state(id) { const s = this.dm.getState(id); if (this.party) s.party = this.party; if (s.voting) s.votes = this._tally(); return s; }
 
   join(conn, info = {}) {
     if (this.players.size >= this.cfg.maxPlayers) { try { conn.send(JSON.stringify({ t: 'full', max: this.cfg.maxPlayers })); conn.close?.(1000); } catch {} return null; }
@@ -114,7 +134,7 @@ export class GameRoom {
     const ph = this.dm.phase;
     const spawnNow = ph === 'waiting' || ph === 'countdown' || (this.gg && ph === 'live');   // waiting = free roam in the arena
     const s0 = this._randomSpawn(); p.pos = [s0.x, s0.y, s0.z]; p.alive = false;
-    p.send({ t: 'welcome', id, name: p.name, mode: this.mode, state: this._state(id), players: this._snapPlayers(), pickups: this.pickups.list() });
+    p.send({ t: 'welcome', map: this.mapId, id, name: p.name, mode: this.mode, state: this._state(id), players: this._snapPlayers(), pickups: this.pickups.list() });
     if (spawnNow) this._spawn(p, s0);                          // (after the welcome, so the client is ready for the 'spawn' message)
     if (!this.gg && !p.alive && this.dm.phase === 'live') p.send({ t: 'spectate' });   // joined mid-round: watch until the next one
     this._flush();
@@ -182,6 +202,9 @@ export class GameRoom {
         }
         this._flush();
       }
+    }
+    else if (m.t === 'vote') {
+      if (this.dm.voting != null && (m.map === 0 || m.map === 1)) { p.vote = m.map; this._broadcast({ t: 'votes', counts: this._tally() }); }
     }
     else if (m.t === 'chat') {                                  // live chat: everyone in this room (match, waiting room or party)
       const r = handleChat(p, m);
@@ -362,7 +385,7 @@ export class GameRoom {
     for (const [target, a] of per) {
       const res = target.takeDamage(a.damage);
       if (res.dealt <= 0) continue;
-      if (!roam) this._stat(p, { damage: res.dealt }, true);
+      if (!roam) { this._stat(p, { damage: res.dealt }, true); p.dealt = (p.dealt || 0) + res.dealt; }
       target.send({ t: 'hp', hp: Math.ceil(res.hp), from: p.id, head: a.head, ev: a.evaded || 0 });
       p.send({ t: 'hit', victim: target.id, damage: res.dealt, evaded: a.evaded || 0, head: a.head, killed: res.killed, point: a.point.map((v) => +v.toFixed(2)) });
       if (res.killed) { target.respawnAt = this.time + GG_RESPAWN; if (!roam) this.dm.recordKill(p.id, target.id, { weapon: def.name, headshot: a.head }); }   // free roam: no score
@@ -378,7 +401,7 @@ export class GameRoom {
     const res = target.takeDamage(amount);
     if (res.dealt <= 0) return;
     const name = GRENADE_NAMES[kind] || kind;
-    if (owner && owner !== target && !roam) this._stat(owner, { damage: res.dealt }, true);
+    if (owner && owner !== target && !roam) { this._stat(owner, { damage: res.dealt }, true); owner.dealt = (owner.dealt || 0) + res.dealt; }
     target.send({ t: 'hp', hp: Math.ceil(res.hp), from: ownerId, head: false, ev: 0 });
     if (owner && owner !== target) owner.send({ t: 'hit', victim: victimId, damage: res.dealt, evaded: 0, head: false, killed: res.killed, point: target.pos.map((v, i) => +(v + (i === 1 ? 1 : 0)).toFixed(2)) });
     if (res.killed) { target.respawnAt = this.time + GG_RESPAWN; if (!roam) { this.dm.recordKill(ownerId, victimId, { weapon: name, headshot: false }); this._flush(); } }
@@ -464,13 +487,19 @@ export class GameRoom {
 
   _flushWith(events) {
     for (const e of events) {
+      if (e.type === 'voteEnd') { this._resolveVote(); continue; }
+      if (e.type === 'seriesEnd') {   // scoreboard for the end-of-match screen
+        this._broadcast({ t: 'summary', rows: e.standings.map((s) => ({ id: s.id, name: s.name, kills: s.kills, deaths: s.deaths, damage: Math.round(this.players.get(s.id)?.dealt || 0) })) });
+        for (const q of this.players.values()) q.dealt = 0;
+      }
       this._broadcast({ t: 'ev', e });
       this._recordEvent(e);
       if (e.type === 'elimination' && this.gg && e.killerId) {      // promoted: new weapon, fully loaded
         const k = this.players.get(e.killerId), id = this.dm.weaponFor(e.killerId);
         if (k && k.alive && id) { k.slots[1] = new WeaponState(getWeapon(id)); k.slot = 1; k.slots[1].equip(this.time); k.send({ t: 'weapon', id }); }
       }
-      if (e.type === 'seriesOver') {                                // someone reached 3 wins: everyone goes back to the lobby
+      if (e.type === 'seriesOver') {
+        // someone reached 3 wins: everyone goes back to the lobby
         this._rateMatch();
         this._broadcast({ t: 'matchover', winnerId: e.winnerId });
         for (const p of [...this.players.values()]) p.conn.close?.(1000);

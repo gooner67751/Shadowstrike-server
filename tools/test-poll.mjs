@@ -2,7 +2,7 @@
 import { startGame } from '../server/index.js';
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const g = await startGame(0, { profileFile: null, dm: { joinWindow: 0, minPlayers: 2, countdown: 0.2 } });
+const g = await startGame(0, { profileFile: null, dm: { joinWindow: 0, minPlayers: 2, countdown: 0.2, vote: 0 } });
 const base = `http://127.0.0.1:${g.port}`;
 // ---- raw protocol
 { const o = await (await fetch(`${base}/rt/open`, { method: 'POST' })).json(); ok(o.c && typeof o.c === 'string', 'open gives a connection id');
