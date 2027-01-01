@@ -13,7 +13,8 @@ import { normalize, fireRays, spreadFor, resolveShot, damageFor, playerHitboxes,
 import { rateMatch, placesFromStandings } from '../shared/rating.js';
 import { MoveValidator } from '../shared/movement.js';
 import { GrenadeSystem, THROW_CHARGE } from '../shared/projectiles.js';
-import { Pickups, findPickupSpots, evadeChance, PICKUPS, MAX_HP } from '../shared/pickups.js';
+import { TeamDeathmatch } from '../shared/modes/TeamDeathmatch.js';
+import { Pickups, findPickupSpots, evadeChance, PICKUPS, MAX_HP, GG_PICKUPS, DROP_UTILITIES } from '../shared/pickups.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
@@ -71,10 +72,10 @@ export class GameRoom {
     this.maps = maps; this.mapId = 0; this.half = half;
     this.store = store;
     this.party = party;           // private party code (or null for the public rooms). Private matches are unrated and give no stats.           // ProfileStore (server-side saved profiles) or null
-    this.mode = mode; this.gg = mode === 'gungame'; this.cfg = { minPlayers: ROOM_MIN_PLAYERS, maxPlayers: ROOM_MAX_PLAYERS, joinWindow: 0, ...dm };
+    this.mode = mode; this.gg = mode === 'gungame'; this.teams = mode === 'teams'; this.protectedUntil = 0; this.cfg = { minPlayers: ROOM_MIN_PLAYERS, maxPlayers: ROOM_MAX_PLAYERS, joinWindow: 0, ...dm };
     this.world = world; this.spawns = spawns; this.rng = rng;
     this.dm = this._newRules();      // the shared rules object (Deathmatch or GunGame)
-    this.pickups = new Pickups({ spots: findPickupSpots(this.world, this.spawns, { edge: half - 3 }), rng: this.rng });
+    this.pickups = new Pickups({ spots: findPickupSpots(this.world, this.spawns, { edge: half - 3 }), rng: this.rng, defs: this.gg ? GG_PICKUPS : PICKUPS });
     this.players = new Map();
     this.time = 0;
     this.grenades = new GrenadeSystem({
@@ -92,7 +93,16 @@ export class GameRoom {
   }
 
   leavers = [];
-  _newRules() { return this.gg ? new GunGame(this.cfg) : new Deathmatch(this.cfg); }
+  _newRules() { return this.gg ? new GunGame(this.cfg) : this.teams ? new TeamDeathmatch(this.cfg) : new Deathmatch(this.cfg); }
+
+  /** No damage during spawn protection, or between teammates. */
+  _safe(attackerId, victimId) { return this.time < this.protectedUntil || (this.teams && this.dm.sameTeam(attackerId, victimId)); }
+
+  _sendTeams() {
+    const teams = {}; let sitting = null;
+    for (const q of this.dm.players.values()) { teams[q.id] = q.team; if (q.sitting) sitting = q.id; }
+    this._broadcast({ t: 'teams', teams, sitting, score: this.dm.score });
+  }
   get size() { return this.players.size; }
 
   /** Vote totals per map, counting only people still here. */
@@ -109,7 +119,7 @@ export class GameRoom {
     this.mapId = leaders[Math.min(leaders.length - 1, Math.floor(this.rng() * leaders.length))];
     const m = this.maps[this.mapId];
     this.world.boxes = m.boxes; this.world.ramps = m.ramps; this.spawns = m.dmSpawns;
-    this.pickups = new Pickups({ spots: findPickupSpots(this.world, this.spawns, { edge: this.half - 3 }), rng: this.rng });
+    this.pickups = new Pickups({ spots: findPickupSpots(this.world, this.spawns, { edge: this.half - 3 }), rng: this.rng, defs: this.gg ? GG_PICKUPS : PICKUPS });
     for (const p of this.players.values()) p.vote = null;
     this._broadcast({ t: 'map', map: this.mapId, counts });
   }
@@ -136,6 +146,7 @@ export class GameRoom {
     const s0 = this._randomSpawn(); p.pos = [s0.x, s0.y, s0.z]; p.alive = false;
     p.send({ t: 'welcome', map: this.mapId, id, name: p.name, mode: this.mode, state: this._state(id), players: this._snapPlayers(), pickups: this.pickups.list() });
     if (spawnNow) this._spawn(p, s0);                          // (after the welcome, so the client is ready for the 'spawn' message)
+    if (this.teams && ph !== 'waiting') this._sendTeams();
     if (!this.gg && !p.alive && this.dm.phase === 'live') p.send({ t: 'spectate' });   // joined mid-round: watch until the next one
     this._flush();
     return p;
@@ -249,7 +260,9 @@ export class GameRoom {
   tick(dt) {
     this.time += dt; this.tickNo++;
     if (this.store) for (const p of this.players.values()) { p.playAcc += dt; if (p.playAcc >= 10) { this._stat(p, { playtime: p.playAcc }); p.playAcc = 0; } }
+    const before = this.dm.phase;
     this._flushWith(this.dm.update(dt));
+    if (before === 'countdown' && this.dm.phase === 'live') { const s = Number(this.cfg.protect ?? process.env.SPAWN_PROTECT ?? 5); this.protectedUntil = this.time + s; if (s) this._broadcast({ t: 'protect', s }); }
     if (this._playing()) {
       for (const p of this.players.values()) {
         if (p.alive) { this._stepHeal(p, dt); this._stepWeapons(p, dt); }
@@ -270,9 +283,14 @@ export class GameRoom {
     if (this.pickups.update(this.time)) this._broadcast({ t: 'pickups', list: this.pickups.list() });
     for (const p of this.players.values()) {
       if (!p.alive) continue;
-      const it = this.pickups.near(p.pos, (c) => (c.type === 'armor' ? p.armor < PICKUPS.armor.max : c.type === 'grenade' ? !!this._grenadeSlot(p) : !!this._ammoTarget(p)));
+      const it = this.pickups.near(p.pos, (c) => (c.type === 'armor' ? p.armor < PICKUPS.armor.max : c.type === 'red' || c.type === 'blue' ? true : c.type === 'grenade' ? !!this._grenadeSlot(p) : !!this._ammoTarget(p)));
       if (!it) continue;
       if (it.type === 'armor') { p.armor++; p.send({ t: 'pk', type: 'armor', armor: p.armor }); }
+      else if (DROP_UTILITIES[it.type]) {
+        const { slot, ids } = DROP_UTILITIES[it.type], id = ids[Math.floor(this.rng() * ids.length)];
+        p.slots[slot] = new WeaponState(getWeapon(id));
+        p.send({ t: 'pk', type: 'util', slot, id, name: getWeapon(id).name });
+      }
       else if (it.type === 'grenade') { const n = this._grenadeSlot(p); p.slots[n].mag = 1; p.send({ t: 'pk', type: 'grenade', slot: n, name: p.slots[n].def.name }); }
       else {
         const ws = this._ammoTarget(p), add = Math.min(PICKUPS.ammo.amount, ws.def.reserve - ws.reserve);
@@ -383,6 +401,7 @@ export class GameRoom {
 
     if (roam) return;                                            // waiting room: shots fly, nobody gets hurt
     for (const [target, a] of per) {
+      if (this._safe(p.id, target.id)) continue;
       const res = target.takeDamage(a.damage);
       if (res.dealt <= 0) continue;
       if (!roam) { this._stat(p, { damage: res.dealt }, true); p.dealt = (p.dealt || 0) + res.dealt; }
@@ -398,6 +417,7 @@ export class GameRoom {
     const target = this.players.get(victimId), owner = this.players.get(ownerId);
     if (!target || !target.alive || this.dm.phase !== 'live') return;     // (waiting room: grenades still push you around, but never hurt)
     const roam = false;
+    if (this._safe(ownerId, victimId)) return;
     const res = target.takeDamage(amount);
     if (res.dealt <= 0) return;
     const name = GRENADE_NAMES[kind] || kind;
@@ -448,12 +468,12 @@ export class GameRoom {
     if (e.type === 'elimination' && e.killerId && e.killerId !== e.victimId) {
       const k = P(e.killerId);
       if (k && e.headshot && ++k.hsKills >= 5) this._award(k, 'hunter');
-    } else if (e.type === 'roundEnd' && e.winnerId != null && !this.gg) {
+    } else if (e.type === 'roundEnd' && e.winnerId != null && !this.gg && !this.teams) {
       const w = P(e.winnerId); if (w && w.roundDmg === 0) this._award(w, 'flawless_round');
     } else if (e.type === 'matchEnd' && e.winnerId != null && this.gg) {
       this._award(P(e.winnerId), 'gg_win'); this._award(P(e.winnerId), 'match_win');
       for (const p of this.players.values()) p.hsKills = 0;
-    } else if (e.type === 'seriesEnd' && e.winnerId != null && !this.gg) {
+    } else if (e.type === 'seriesEnd' && e.winnerId != null && !this.gg && !this.teams) {
       const w = P(e.winnerId); this._award(w, 'match_win'); if (w && w.matchDmg === 0) this._award(w, 'untouchable');
       for (const p of this.players.values()) { p.hsKills = 0; p.matchDmg = 0; }
     }
@@ -479,7 +499,7 @@ export class GameRoom {
     } else if (e.type === 'roundEnd' || e.type === 'matchEnd') {    // Deathmatch round / Gun Game ladder
       for (const p of this.players.values()) {
         if (e.winnerId == null) this._stat(p, { xp: 5 });
-        else if (p.id === e.winnerId) this._stat(p, { wins: 1, xp: 50 });
+        else if (p.id === e.winnerId || (this.teams && this.dm.players.get(p.id)?.team === e.winnerId)) this._stat(p, { wins: 1, xp: 50 });
         else this._stat(p, { losses: 1, xp: 10 });
       }
     }
@@ -496,11 +516,12 @@ export class GameRoom {
       this._recordEvent(e);
       if (e.type === 'elimination' && this.gg && e.killerId) {      // promoted: new weapon, fully loaded
         const k = this.players.get(e.killerId), id = this.dm.weaponFor(e.killerId);
+        if (k && k.alive) { k.hp = MAX_HP; k.send({ t: 'hp', hp: MAX_HP, heal: true }); }   // a kill heals you fully
         if (k && k.alive && id) { k.slots[1] = new WeaponState(getWeapon(id)); k.slot = 1; k.slots[1].equip(this.time); k.send({ t: 'weapon', id }); }
       }
       if (e.type === 'seriesOver') {
         // someone reached 3 wins: everyone goes back to the lobby
-        this._rateMatch();
+        if (!this.teams) this._rateMatch();
         this._broadcast({ t: 'matchover', winnerId: e.winnerId });
         for (const p of [...this.players.values()]) p.conn.close?.(1000);
         this.dm = this._newRules();
@@ -510,7 +531,16 @@ export class GameRoom {
         const ids = [...this.players.keys()];
         const spawns = assignSpawns(ids, this.spawns, this.rng);
         this.grenades.clear(); this.pickups.reset(this.time); this._broadcast({ t: 'pickups', list: this.pickups.list() });
-        for (const p of this.players.values()) this._spawn(p, spawns.get(p.id));
+        if (!this.teams) for (const p of this.players.values()) this._spawn(p, spawns.get(p.id));
+        else {   // red starts on the west side, blue on the east
+          const side = [...this.spawns].sort((a, b) => a.x - b.x), n = { red: 0, blue: 0 };
+          this._sendTeams();
+          for (const p of this.players.values()) {
+            const q = this.dm.players.get(p.id);
+            if (q.sitting) { p.alive = false; p.send({ t: 'spectate', why: 'YOUR TURN TO SIT OUT THIS ROUND' }); continue; }
+            this._spawn(p, side[q.team === 'red' ? n.red++ : side.length - 1 - n.blue++]);
+          }
+        }
       }
     }
   }

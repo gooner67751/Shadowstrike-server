@@ -155,6 +155,7 @@ export async function startGame(port = PORT, { profileFile, ...opts } = {}) {
   const rooms = {
     deathmatch: new GameRoom({ ...loadArena(), mode: 'deathmatch', store, ...opts, dm: { joinWindow: JOIN_WINDOW, vote: VOTE_TIME, ...opts.dm } }),
     gungame: new GameRoom({ ...loadArena(), mode: 'gungame', store, ...opts, dm: { joinWindow: JOIN_WINDOW, vote: VOTE_TIME, ...opts.dm } }),
+    teams: new GameRoom({ ...loadArena(), mode: 'teams', store, ...opts, dm: { joinWindow: JOIN_WINDOW, vote: VOTE_TIME, ...opts.dm } }),
     lobby: new LobbyRoom({ store }),
   };
   const room = rooms.deathmatch;
@@ -202,7 +203,7 @@ export async function startGame(port = PORT, { profileFile, ...opts } = {}) {
         }
         if (m.party) {                                                       // private party: 'new' hosts one, a code joins one
           if (m.party === 'new') {
-            if (m.mode !== 'deathmatch' && m.mode !== 'gungame') return;
+            if (!['deathmatch', 'gungame', 'teams'].includes(m.mode)) return;
             mine = openParty(m.mode, m.partySize); if (!mine) { conn.send(JSON.stringify({ t: 'busy' })); conn.close?.(1000); return; }
           } else {
             const e = parties.get(String(m.party).trim().toUpperCase());
