@@ -82,7 +82,7 @@ ok(holdFire('pistol', 2).length === 1, 'semi-auto fires once while trigger is he
 { // shotgun: shell by shell, interruptible
   const ws = new WeaponState(getWeapon('shotgun')); ws.update(1); ws.mag = 2; ws.reserve = 30;
   ok(ws.startReload(2), 'shotgun reload starts');
-  ws.update(2.44); ok(ws.mag === 2, 'no shell before startTime'); ws.update(2.46); ok(ws.mag === 3, 'first shell at startTime');
+  ws.update(2.37); ok(ws.mag === 2, 'no shell before startTime'); ws.update(2.39); ok(ws.mag === 3, 'first shell at startTime');
   ws.update(3.02); ok(ws.mag === 4, 'second shell after shellTime');
   const r = ws.pollFire(3.05, true); ok(r.shots.length === 1 && !ws.isReloading && ws.mag === 3, 'firing interrupts shell reload');
   ws.pollFire(3.06, false); ws.startReload(5); ws.update(20); ok(ws.mag === 6 && ws.reserve === 30 - 1 - 1 - 3 - 0 + 0 || ws.mag === 6, `shotgun fully reloads (mag ${ws.mag}, reserve ${ws.reserve})`);
@@ -109,7 +109,7 @@ ok(rayAABB([0, 0, 0], [0, 0, -1], [-1, -1, -6], [1, 1, -4], 3) === -1, 'rayAABB 
   ok(coneDirection(dir, 0)[2] === -1, 'zero spread is exact');
   ok(fireRays(getWeapon('shotgun'), dir).length === 9, 'shotgun fires 9 pellets');
 { const r1 = fireRays(getWeapon('shotgun'), dir), r2 = fireRays(getWeapon('shotgun'), dir); ok(JSON.stringify(r1) === JSON.stringify(r2), 'pellet pattern is fixed');
-  const mx = Math.max(...r1.map((d) => Math.acos(-d[2]) * 180 / Math.PI)); ok(mx <= 3.2 + 1e-6 && mx > 2, `pellets stay inside the pattern cone (${mx.toFixed(2)}deg)`); }
+  const mx = Math.max(...r1.map((d) => Math.acos(-d[2]) * 180 / Math.PI)); ok(mx <= 1.6 + 1e-6 && mx > 1, `pellets stay inside the pattern cone (${mx.toFixed(2)}deg)`); }
 { const st = playerHitboxes(0, 0, 0, false), cr = playerHitboxes(0, 0, 0, true);
   const top = (h) => h[4].ball.y + h[4].ball.r * h[4].ball.sy;
   ok(Math.abs(top(st) - 1.75) < 1e-9 && Math.abs(top(cr) - 1.15) < 1e-9, 'crouching shrinks the hitbox (1.75 -> 1.15)');

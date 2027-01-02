@@ -9,7 +9,7 @@ import { Deathmatch, assignSpawns } from '../shared/modes/Deathmatch.js';
 import { ProfileStore, publicProfile } from './ProfileStore.js';
 import { GunGame } from '../shared/modes/GunGame.js';
 import { WeaponState } from '../shared/weaponState.js';
-import { getWeapon, validForSlot, isPlayableUtility, DEFAULT_LOADOUT } from '../shared/weapons.js';
+import { getWeapon, ggWeapon, validForSlot, isPlayableUtility, DEFAULT_LOADOUT } from '../shared/weapons.js';
 import { normalize, fireRays, spreadFor, resolveShot, damageFor, playerHitboxes, grappleHit } from '../shared/combat.js';
 import { rateMatch, placesFromStandings } from '../shared/rating.js';
 import { MoveValidator } from '../shared/movement.js';
@@ -194,7 +194,7 @@ export class GameRoom {
     p.hp = MAX_HP; p.armor = 0; p.boostUntil = 0; p.alive = true; p.adsT = 0; p.bloom = 0;
     p.mv ||= new MoveValidator(this.world); p.mv.reset(p.pos); p.lastInAt = this.time;
     const lo = this.gg ? { primary: this.dm.weaponFor(p.id), secondary: null } : p.loadout;
-    const ws = (id) => (id && (id === lo.primary || id === lo.secondary || isPlayableUtility(id)) ? new WeaponState(getWeapon(id)) : null);
+    const ws = (id) => (id && (id === lo.primary || id === lo.secondary || isPlayableUtility(id)) ? new WeaponState(this.gg && id === lo.primary ? ggWeapon(id) : getWeapon(id)) : null);
     p.slots = { 1: ws(lo.primary), 2: ws(lo.secondary), 3: ws(lo.utility1), 4: ws(lo.utility2) };
     p.heal = null;
     p.slot = 1; p.slots[1].equip(this.time); p.charging = false; p.charge = 0;
@@ -299,7 +299,7 @@ export class GameRoom {
         p.slots[slot] = new WeaponState(getWeapon(id));
         p.send({ t: 'pk', type: 'util', slot, id, name: getWeapon(id).name });
       }
-      else if (it.type === 'grenade') { const n = this._grenadeSlot(p); p.slots[n].mag = 1; p.send({ t: 'pk', type: 'grenade', slot: n, name: p.slots[n].def.name }); }
+      else if (it.type === 'grenade') { const n = this._grenadeSlot(p); p.slots[n].mag++; p.send({ t: 'pk', type: 'grenade', slot: n, name: p.slots[n].def.name }); }
       else {
         const ws = this._ammoTarget(p), add = Math.min(PICKUPS.ammo.amount, ws.def.reserve - ws.reserve);
         ws.reserve += add; p.send({ t: 'pk', type: 'ammo', amount: add, weapon: ws.def.name, slot: p.slots[1] === ws ? 1 : 2 });
@@ -310,7 +310,7 @@ export class GameRoom {
   }
 
   /** Grenade pickup: the slot (4, then 3) holding a grenade that has been thrown. */
-  _grenadeSlot(p) { for (const n of [4, 3]) { const ws = p.slots[n]; if (ws && ws.def.grenade && ws.mag === 0) return n; } return null; }
+  _grenadeSlot(p) { for (const n of [4, 3]) { const ws = p.slots[n]; if (ws && ws.def.grenade && ws.mag < ws.def.mag) return n; } return null; }
 
   /** Which weapon an ammo crate refills: the one in your hands, else your primary, else your secondary. */
   _ammoTarget(p) {
@@ -348,12 +348,12 @@ export class GameRoom {
     if (p.in.reload) { ws.startReload(now); p.in.reload = false; }
     const tgt = p.in.ads && ws.canAds ? 1 : 0, step = dt / Math.max(0.01, ws.def.ads.time);
     p.adsT = tgt > p.adsT ? Math.min(tgt, p.adsT + step) : Math.max(tgt, p.adsT - step);
-    if (ws.def.grenade && (p.charging || (p.in.trig && ws.mag > 0 && ws.state === 'idle'))) {
+    if (ws.def.grenade && (p.charging || (p.in.trig && ws.mag > 0 && ws.state === 'idle' && now >= ws.nextFire))) {
       // grenades: hold to charge the throw, release to throw (the power is measured here, so it can't be faked)
       if (p.in.trig && ws.mag > 0) { p.charging = true; p.charge = Math.min(THROW_CHARGE, (p.charge || 0) + dt); }
       else {
         const power = Math.min(1, (p.charge || 0) / THROW_CHARGE); p.charging = false; p.charge = 0;
-        const g = ws.pollFire(now, true); ws.pollFire(now, false);
+        ws.prevTrigger = false; const g = ws.pollFire(now, true); ws.pollFire(now, false);
         for (const t of g.shots) { if (!p.alive || ws !== p.slots[p.slot]) break; this._fire(p, ws, power); }
       }
       p.bloom = Math.max(0, p.bloom - ws.def.spread.recover * dt);
@@ -525,7 +525,7 @@ export class GameRoom {
       if (e.type === 'elimination' && this.gg && e.killerId) {      // promoted: new weapon, fully loaded
         const k = this.players.get(e.killerId), id = this.dm.weaponFor(e.killerId);
         if (k && k.alive) { k.hp = MAX_HP; k.send({ t: 'hp', hp: MAX_HP, heal: true }); }   // a kill heals you fully
-        if (k && k.alive && id) { k.slots[1] = new WeaponState(getWeapon(id)); k.slot = 1; k.slots[1].equip(this.time); k.send({ t: 'weapon', id }); }
+        if (k && k.alive && id) { k.slots[1] = new WeaponState(ggWeapon(id)); k.slot = 1; k.slots[1].equip(this.time); k.send({ t: 'weapon', id }); }
       }
       if (e.type === 'seriesOver') {
         // someone reached 3 wins: everyone goes back to the lobby

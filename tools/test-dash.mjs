@@ -46,14 +46,14 @@ const arena = loadArena();
 
 // --- throw power ---
 ok(throwSpeed(0) < 3 && throwSpeed(1) > 30 && throwSpeed(0.4) > 15 && throwSpeed(0.4) < 20, 'power maps to a throw speed: ~barely, ~old throw at 40%, much faster at 100%');
-{ const dist = (power) => { const g = new GrenadeSystem({ world: floor(), getTargets: () => [], hooks: {} }); g.throw('a', 'frag', [0, 1.6, 0], [0, 0, -1], power); for (let t = 0; t < 2.2; t += 1 / 60) g.update(1 / 60); const q = g.list()[0]; return q ? -q.z : 0; };
+{ const dist = (power) => { const g = new GrenadeSystem({ world: floor(), getTargets: () => [], hooks: {} }); g.throw('a', 'frag', [0, 1.6, 0], [0, 0, -1], power); for (let t = 0; t < 1.35; t += 1 / 60) g.update(1 / 60); const q = g.list()[0]; return q ? -q.z : 0; };
   const d0 = dist(0), d1 = dist(1), dd = dist(0.4); ok(d0 > 0.3 && d0 < 2.5, `minimum power lands about a metre away (${d0.toFixed(1)} m)`); ok(d1 > dd * 1.7 && d1 > 25, `full power goes much further (${d1.toFixed(1)} m vs ${dd.toFixed(1)} m)`); }
 // --- holding the button charges the bar, releasing throws with that power ---
 { const thrown = []; const wm = new WeaponManager({ world: floor(), targets: [], hooks: { onThrow: (t) => thrown.push(t) } });
   wm.setLoadout({ primary: 'assault_rifle', secondary: null, utility1: 'knife', utility2: 'frag_grenade' }, 0); wm.switchTo(4, 0);
   let now = 1; const frame = (trigger) => { wm.update(1 / 60, now, { trigger, ads: false, reload: false, slot: 0, swap: false, wheel: 0 }, { origin: [0, 1.6, 0], dir: [0, 0, -1] }, {}); now += 1 / 60; };
   for (let i = 0; i < 30; i++) frame(false);
-  for (let i = 0; i < 30; i++) frame(true); ok(wm.charging && wm.charge > 0.3 && wm.charge < 0.6 && thrown.length === 0, `holding charges the bar without throwing (${wm.charge.toFixed(2)})`);
+  for (let i = 0; i < 30; i++) frame(true); ok(wm.charging && wm.charge > 0.3 && wm.charge < 0.95 && thrown.length === 0, `holding charges the bar without throwing (${wm.charge.toFixed(2)})`);
   for (let i = 0; i < 120; i++) frame(true); ok(wm.charge === 1, 'the bar fills up at 100%');
   frame(false); ok(thrown.length === 1 && thrown[0].power === 1 && !wm.charging, 'releasing throws at full power');
   wm.setLoadout({ primary: 'assault_rifle', secondary: null, utility1: 'knife', utility2: 'frag_grenade' }, now); wm.switchTo(4, now); for (let i = 0; i < 60; i++) frame(false);

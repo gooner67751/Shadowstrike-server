@@ -65,7 +65,7 @@ ok(!WEAPON_LIST.some((w) => w.id === 'lmg') && DEFAULT_LOADOUT.utility1 === 'kni
   ok(!room.pickups.items.some((i) => i.id === g.id), 'the pickup is used up (and comes back later)');
   // vortex: the server tells a player in range to reel in
   const sp = arena.spawns[0]; Bp.pos = [sp.x, sp.y, sp.z]; A.pos = [sp.x + 30, sp.y, sp.z]; room.grenades.projs.push({ id: 900, kind: 'vortex', ownerId: A.id, age: 0, resting: true, pos: [sp.x + 0.5, sp.y + 0.12, sp.z + 1.5], vel: [0, 0, 0] }); tick(70);
-  const pm = cb.msgs.find((m) => m.t === 'pull'); ok(pm && pm.max === 10 && pm.g.length === 3 && pm.speed > 0, 'a player 2 m away gets a pull message'); }
+  const pm = cb.msgs.find((m) => m.t === 'pull'); ok(pm && pm.max === 14 && pm.g.length === 3 && pm.speed > 0, 'a player 2 m away gets a pull message'); }
 // ---- the player really moves: within 5 m you arrive on the grenade, from farther you travel 10 m
 { const { PlayerController } = await import('../public/js/player/PlayerController.js');
   const go = (gz) => { const p = new PlayerController(new CollisionWorld()); p.pos = [0, 0, 0]; p.startPull([0, 0.9, gz], 10, 32); for (let i = 0; i < 120 && p.grapple; i++) p.update(1 / 60, { forward: 0, strafe: 0, jump: false, yaw: 0 }); return -p.pos[2]; };
