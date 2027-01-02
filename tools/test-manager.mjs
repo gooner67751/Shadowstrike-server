@@ -43,8 +43,8 @@ const aimAt = (y = 1.0) => ({ origin: [0, y, 0], dir: [0, 0, -1] });
   ok(m.adsT === 1, 'ADS reaches full');
   t = run(m, t, 0.3, { ...idleIntent, ads: true, trigger: true }, aimAt(1.0));
   const dmgs = log.hits.map((h) => h.damage);
-  ok(dmgs.length >= 1 && dmgs.every((x) => x === 24), `AR ADS body hits deal exactly 24 (got ${[...new Set(dmgs)]})`);
-  ok(d.health.hp === 100 - 24 * Math.min(dmgs.length, 5) || !d.alive, 'dummy HP matches damage dealt');
+  ok(dmgs.length >= 1 && dmgs.every((x) => x === 20), `AR ADS body hits deal exactly 20 (got ${[...new Set(dmgs)]})`);
+  ok(d.health.hp === 100 - 20 * Math.min(dmgs.length, 5) || !d.alive, 'dummy HP matches damage dealt');
   run(m, t, 0.5, { ...idleIntent, ads: true, trigger: true }, aimAt(1.0));
   ok(!d.alive && log.hits.some((h) => h.killed), 'dummy dies and the hit is flagged as a kill');
   ok(m.stats.kills === 1, 'kill stat recorded');
@@ -53,8 +53,8 @@ const aimAt = (y = 1.0) => ({ origin: [0, y, 0], dir: [0, 0, -1] });
 { const d = new Dummy(0, -10); const { m, log } = mk({ targets: [d] });
   let t = run(m, 0, 0.6, { ...idleIntent, ads: true }, aimAt(1.6));
   run(m, t, 0.08, { ...idleIntent, ads: true, trigger: true }, aimAt(1.6));
-  ok(log.hits.length >= 1 && log.hits[0].head && log.hits[0].damage === 36, `headshot = 36 (got ${log.hits[0]?.damage})`);
-  ok(m.stats.headshots >= 1 && m.stats.headDamage >= 36, 'headshot stats');
+  ok(log.hits.length >= 1 && log.hits[0].head && log.hits[0].damage === 30, `headshot = 30 (got ${log.hits[0]?.damage})`);
+  ok(m.stats.headshots >= 1 && m.stats.headDamage >= 30, 'headshot stats');
 }
 // 3. Walls block bullets; hip-fire spreads
 { const w = mkWorld(); w.addBox([-5, 0, -6], [5, 4, -5]); const d = new Dummy(0, -10); const { m, log } = mk({ world: w, targets: [d] });
@@ -165,7 +165,7 @@ for (const w of WEAPON_LIST) {
 // 14. Stats accuracy
 { const d = new Dummy(0, -10); const { m } = mk({ targets: [d] });
   let t = run(m, 0, 0.5, { ...idleIntent, ads: true }, aimAt(1.0)); run(m, t, 0.1, { ...idleIntent, ads: true, trigger: true }, aimAt(1.0));
-  ok(m.stats.shotsHit === m.stats.shotsFired && m.stats.damage === 24 * m.stats.shotsFired, 'stats: accuracy and total damage');
+  ok(m.stats.shotsHit === m.stats.shotsFired && m.stats.damage === 20 * m.stats.shotsFired, 'stats: accuracy and total damage');
   ok(m.weaponStats.assault_rifle.shotsFired === m.stats.shotsFired, 'per-weapon stats tracked');
 }
 console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

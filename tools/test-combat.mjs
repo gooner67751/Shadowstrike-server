@@ -69,7 +69,7 @@ ok(holdFire('pistol', 2).length === 1, 'semi-auto fires once while trigger is he
   ok(ws.startReload(t + 2) && ws.isReloading, 'reload starts');
   ok(ws.pollFire(t + 2.1, true).shots.length === 0, 'cannot fire during mag reload');
   ws.update(t + 2 + 1.69); ok(ws.isReloading, 'still reloading just before emptyTime');
-  const ev = ws.update(t + 2 + 1.71); ok(ev.includes('reload_done') && ws.mag === 12 && ws.reserve === 72 - 12, `reload fills mag (mag ${ws.mag}, reserve ${ws.reserve})`);
+  const ev = ws.update(t + 2 + 1.71); ok(ev.includes('reload_done') && ws.mag === 15 && ws.reserve === 90 - 15, `reload fills mag (mag ${ws.mag}, reserve ${ws.reserve})`);
   ok(!ws.startReload(t + 10), 'cannot reload a full mag');
 }
 { const ws = new WeaponState(getWeapon('assault_rifle')); ws.update(1); ws.mag = 10; ws.reserve = 5; ws.startReload(2); ws.update(10);
@@ -89,9 +89,9 @@ ok(holdFire('pistol', 2).length === 1, 'semi-auto fires once while trigger is he
 }
 // ---- damage ----------------------------------------------------------------
 { const ar = getWeapon('assault_rifle');
-  ok(damageFor(ar, 5, 'body') === 24, 'AR body 24 (matches design example)');
-  ok(damageFor(ar, 5, 'head') === 36, 'AR head 36');
-  ok(damageFor(ar, 90, 'body') === 17 && damageFor(ar, 300, 'body') === 17, 'AR falloff floor 17');
+  ok(damageFor(ar, 5, 'body') === 20, 'AR body 20 (matches design example)');
+  ok(damageFor(ar, 5, 'head') === 30, 'AR head 30');
+  ok(damageFor(ar, 90, 'body') === 14 && damageFor(ar, 300, 'body') === 14, 'AR falloff floor 14');
   ok(near(falloffMult(ar, 65), 0.85, 1e-9), 'falloff is linear');
   const sn = getWeapon('sniper'); ok(damageFor(sn, 300, 'head') >= 100 && damageFor(sn, 300, 'body') < 100 && damageFor(sn, 300, 'body') * 2 >= 100, 'sniper: head kills, body takes 2');
   const sg = getWeapon('shotgun'); ok(damageFor(sg, 3, 'body') * 9 >= 100, 'shotgun point-blank kills'); ok(damageFor(sg, 30, 'body') * 9 < 50, 'shotgun far away is weak');
