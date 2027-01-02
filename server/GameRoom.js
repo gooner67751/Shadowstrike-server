@@ -1,3 +1,4 @@
+import { scaleMap, sizeFor } from '../public/js/world/Collision.js';
 // GameRoom: the authoritative server-side game for one lobby (Deathmatch or Gun Game).
 // It owns round rules (shared/modes/Deathmatch.js), health, ammo / fire-rate (shared WeaponState) and hit
 // detection (shared resolveShot against the exported arena geometry). Clients only send their position, aim and
@@ -69,7 +70,7 @@ const GRENADE_NAMES = { bounce: 'Ricochet', vortex: 'Vortex Grenade', frag: 'Fra
 export class GameRoom {
   /** @param {{world:object, spawns:{x,y,z,yaw}[], mode?:'deathmatch'|'gungame', rng?:()=>number, dm?:object}} o */
   constructor({ world, spawns, half = 37, mode = 'deathmatch', rng = Math.random, dm = {}, store = null, party = null, maps = null }) {
-    this.maps = maps; this.mapId = 0; this.half = half;
+    this.maps = maps; this.mapId = 0; this.scale = 1; this.half = half;
     this.store = store;
     this.party = party;           // private party code (or null for the public rooms). Private matches are unrated and give no stats.           // ProfileStore (server-side saved profiles) or null
     this.mode = mode; this.gg = mode === 'gungame'; this.teams = mode === 'teams'; this.protectedUntil = 0; this.cfg = { minPlayers: ROOM_MIN_PLAYERS, maxPlayers: ROOM_MAX_PLAYERS, joinWindow: 0, ...dm };
@@ -113,15 +114,21 @@ export class GameRoom {
   }
 
   /** The most voted map wins; a tie (or no votes) is picked at random among the leaders. */
+  _applyMap(scale) {
+    const m = scaleMap(this.maps[this.mapId], scale);
+    this.scale = scale;
+    this.world.boxes = m.boxes; this.world.ramps = m.ramps; this.world.bounds = { ...this.world.bounds, half: this.half * scale };
+    this.spawns = m.dmSpawns.filter((p) => !this.world.overlaps([p.x, p.y + 0.05, p.z], 0.35, 1.8));
+    this.pickups = new Pickups({ spots: findPickupSpots(this.world, this.spawns, { edge: this.half * scale - 3 }), rng: this.rng, defs: this.gg ? GG_PICKUPS : PICKUPS });
+  }
+
   _resolveVote() {
     if (!this.maps || this.maps.length < 2) return;
     const counts = this._tally(), top = Math.max(...counts), leaders = counts.map((n, i) => (n === top ? i : -1)).filter((i) => i >= 0);
     this.mapId = leaders[Math.min(leaders.length - 1, Math.floor(this.rng() * leaders.length))];
-    const m = this.maps[this.mapId];
-    this.world.boxes = m.boxes; this.world.ramps = m.ramps; this.spawns = m.dmSpawns;
-    this.pickups = new Pickups({ spots: findPickupSpots(this.world, this.spawns, { edge: this.half - 3 }), rng: this.rng, defs: this.gg ? GG_PICKUPS : PICKUPS });
+    this._applyMap(sizeFor(this.dm.total));
     for (const p of this.players.values()) p.vote = null;
-    this._broadcast({ t: 'map', map: this.mapId, counts });
+    this._broadcast({ t: 'map', map: this.mapId, scale: this.scale, counts });
   }
   _broadcast(obj, except = null) { for (const p of this.players.values()) if (p !== except) p.send(obj); }
 
@@ -144,7 +151,7 @@ export class GameRoom {
     const ph = this.dm.phase;
     const spawnNow = ph === 'waiting' || ph === 'countdown' || (this.gg && ph === 'live');   // waiting = free roam in the arena
     const s0 = this._randomSpawn(); p.pos = [s0.x, s0.y, s0.z]; p.alive = false;
-    p.send({ t: 'welcome', map: this.mapId, id, name: p.name, mode: this.mode, state: this._state(id), players: this._snapPlayers(), pickups: this.pickups.list() });
+    p.send({ t: 'welcome', map: this.mapId, scale: this.scale, id, name: p.name, mode: this.mode, state: this._state(id), players: this._snapPlayers(), pickups: this.pickups.list() });
     if (spawnNow) this._spawn(p, s0);                          // (after the welcome, so the client is ready for the 'spawn' message)
     if (this.teams && ph !== 'waiting') this._sendTeams();
     if (!this.gg && !p.alive && this.dm.phase === 'live') p.send({ t: 'spectate' });   // joined mid-round: watch until the next one
@@ -528,6 +535,8 @@ export class GameRoom {
         continue;
       }
       if (e.type === 'roundCountdown' || e.type === 'countdown') {
+        // the map grows or shrinks with the number of people playing this round
+        if (this.maps && this.cfg.resize !== false && sizeFor(this.dm.total) !== this.scale) { this._applyMap(sizeFor(this.dm.total)); this._broadcast({ t: 'map', map: this.mapId, scale: this.scale }); }
         const ids = [...this.players.keys()];
         const spawns = assignSpawns(ids, this.spawns, this.rng);
         this.grenades.clear(); this.pickups.reset(this.time); this._broadcast({ t: 'pickups', list: this.pickups.list() });
