@@ -73,7 +73,8 @@ export class GameRoom {
     this.maps = maps; this.mapId = 0; this.scale = 1; this.half = half;
     this.store = store;
     this.party = party;           // private party code (or null for the public rooms). Private matches are unrated and give no stats.           // ProfileStore (server-side saved profiles) or null
-    this.mode = mode; this.gg = mode === 'gungame'; this.teams = mode === 'teams'; this.protectedUntil = 0; this.cfg = { minPlayers: ROOM_MIN_PLAYERS, maxPlayers: ROOM_MAX_PLAYERS, joinWindow: 0, ...dm };
+    this.mode = mode; this.gg = mode === 'gungame'; this.teams = mode === 'teams'; this.protectedUntil = 0; this.cfg = { minPlayers: this.teams ? 4 : ROOM_MIN_PLAYERS,   // teams: at least two against two
+       maxPlayers: ROOM_MAX_PLAYERS, joinWindow: 0, ...dm };
     this.world = world; this.spawns = spawns; this.rng = rng;
     this.dm = this._newRules();      // the shared rules object (Deathmatch or GunGame)
     this.pickups = new Pickups({ spots: findPickupSpots(this.world, this.spawns, { edge: half - 3 }), rng: this.rng, defs: this.gg ? GG_PICKUPS : PICKUPS });
